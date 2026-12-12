@@ -1,5 +1,7 @@
 ﻿using Nickvision.Desktop.Globalization;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -27,6 +29,8 @@ public class Format : IComparable<Format>, IEquatable<Format>
     public AudioCodec? AudioCodec { get; }
     public VideoResolution? VideoResolution { get; }
     public FrameRate? FrameRate { get; }
+    public double? Fps { get; }
+    public bool IsHdr { get; }
 
     public bool ContainsAudio => Type == MediaType.Audio || Bitrate.HasValue || !string.IsNullOrEmpty(AudioLanguage) || HasAudioDescription || AudioCodec.HasValue;
 
@@ -97,6 +101,10 @@ public class Format : IComparable<Format>, IEquatable<Format>
             Type = note == "storyboard" ? MediaType.Image : MediaType.Video;
             VideoResolution = VideoResolution.Parse(resolution, translator);
         }
+        if (ytdlp.TryGetProperty("dynamic_range", out var rangeProperty) && rangeProperty.ValueKind == JsonValueKind.String)
+        {
+            IsHdr = IsHdrRange(rangeProperty.GetString());
+        }
         var language = string.Empty;
         if (ytdlp.TryGetProperty("language", out var languageProperty) && languageProperty.ValueKind != JsonValueKind.Null)
         {
@@ -138,6 +146,7 @@ public class Format : IComparable<Format>, IEquatable<Format>
         }
         if (ytdlp.TryGetProperty("fps", out var fpsProperty) && fpsProperty.ValueKind != JsonValueKind.Null && fpsProperty.TryGetDouble(out var fps))
         {
+            Fps = fps;
             FrameRate = fps switch
             {
                 24.0 => Models.FrameRate.Fps24,
@@ -149,7 +158,7 @@ public class Format : IComparable<Format>, IEquatable<Format>
     }
 
     [JsonConstructor]
-    internal Format(string id, string protocol, string extension, ulong bytes, MediaType type, double? bitrate, string? audioLanguage, bool hasAudioDescription, VideoCodec? videoCodec, AudioCodec? audioCodec, VideoResolution? videoResolution, FrameRate? frameRate)
+    internal Format(string id, string protocol, string extension, ulong bytes, MediaType type, double? bitrate, string? audioLanguage, bool hasAudioDescription, VideoCodec? videoCodec, AudioCodec? audioCodec, VideoResolution? videoResolution, FrameRate? frameRate, double? fps = null, bool isHdr = false)
     {
         Id = id;
         Protocol = protocol;
@@ -163,7 +172,32 @@ public class Format : IComparable<Format>, IEquatable<Format>
         AudioCodec = audioCodec;
         VideoResolution = videoResolution;
         FrameRate = frameRate;
+        Fps = fps;
+        IsHdr = isHdr;
     }
+
+    // yt-dlp reports dynamic_range as "SDR", "HDR10", "HDR10+", "HLG" or "DV"
+    private static bool IsHdrRange(string? range) => !string.IsNullOrEmpty(range) && range != "SDR";
+
+    // Bitrate weighted by how efficient the codec is (approximate factors, H.264 = 1)
+    private double QualityBitrate => (Bitrate ?? 0) * (VideoCodec switch
+    {
+        Models.VideoCodec.AV01 => 1.7,
+        Models.VideoCodec.H265 => 1.45,
+        Models.VideoCodec.VP9 => 1.4,
+        _ => 1.0
+    });
+
+    public static Format? FindBestQualityVideo(IEnumerable<Format> formats) => formats
+        .Where(f => f.Type == MediaType.Video && f.VideoResolution is not null && f != BestVideo && f != WorstVideo && f != NoneVideo)
+        .OrderByDescending(f => (long)f.VideoResolution!.Width * f.VideoResolution.Height)
+        .ThenByDescending(f => Math.Round(f.Fps ?? 0))
+        .ThenByDescending(f => f.IsHdr)
+        // HLS (m3u8) declares peak bitrates, which are not comparable with the others
+        .ThenBy(f => f.Protocol.StartsWith("m3u8", StringComparison.OrdinalIgnoreCase))
+        .ThenByDescending(f => f.QualityBitrate)
+        .ThenByDescending(f => f.Bytes)
+        .FirstOrDefault();
 
     public int CompareTo(Format? other)
     {

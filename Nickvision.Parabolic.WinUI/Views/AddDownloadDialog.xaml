@@ -148,7 +148,10 @@
                                 <ComboBox x:Name="CmbSingleVideoFormat" Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="2" HorizontalAlignment="Stretch">
                                     <ComboBox.ItemTemplate>
                                         <DataTemplate x:DataType="helpers:BindableSelectionItem">
-                                            <TextBlock Text="{x:Bind Label}"/>
+                                            <Grid>
+                                                <TextBlock Text="{x:Bind Label}" Visibility="{x:Bind parabolic:FormatHighlight.Normal(Label)}"/>
+                                                <TextBlock Text="{x:Bind Label}" Visibility="{x:Bind parabolic:FormatHighlight.Best(Label)}" Foreground="{ThemeResource SystemFillColorSuccessBrush}" FontWeight="SemiBold"/>
+                                            </Grid>
                                         </DataTemplate>
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>

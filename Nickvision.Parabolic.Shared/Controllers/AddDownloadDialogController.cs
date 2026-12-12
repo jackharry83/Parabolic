@@ -267,9 +267,15 @@ public class AddDownloadDialogController
             var context = new DiscoveryContext(res.Id, res.Url, res.Title, credential, res.Media);
             if (!res.IsPlaylist)
             {
+                var bestQualityVideo = Format.FindBestQualityVideo(res.Media[0].Formats);
                 foreach (var format in res.Media[0].Formats)
                 {
-                    var formatSelectionItem = new SelectionItem<Format>(format, format.ToString(_translationService), false);
+                    var label = format.ToString(_translationService);
+                    if (ReferenceEquals(format, bestQualityVideo))
+                    {
+                        label = $"★ {label}{(format.IsHdr ? " | HDR" : string.Empty)}";
+                    }
+                    var formatSelectionItem = new SelectionItem<Format>(format, label, false);
                     if (format.Type == MediaType.Audio)
                     {
                         context.AudioFormats.Add(formatSelectionItem);
